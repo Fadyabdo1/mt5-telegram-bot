@@ -3,211 +3,139 @@ import os
 import sqlite3
 import asyncio
 import logging
-import numpy as np
-from datetime import datetime, timedelta
 from typing import Tuple, Dict
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
-    ApplicationBuilder, CommandHandler, CallbackQueryHandler,
-    MessageHandler, ContextTypes, filters, ConversationHandler
+    ApplicationBuilder, CommandHandler, CallbackQueryHandler, 
+    MessageHandler, ContextTypes, filters
 )
 
 # إعداد الـ Logging
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
-    handlers=[logging.FileHandler("multi_bot.log"), logging.StreamHandler()]
+    handlers=[logging.FileHandler("bot.log"), logging.StreamHandler()]
 )
 logger = logging.getLogger(__name__)
 
-# المتغيرات البيئية أو المفاتيح المباشرة
+# المفاتيح والرموز البيئية
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "812917116:AAHVqZ4SWltVXBQ9jEVuNM2X00wX__pstm8")
-META_API_TOKEN = os.getenv("META_API_TOKEN", "eyJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9.eyJfaWQiOiJmOWI1ZjI4MmIxMmUxMWM2ZjgzYzFhYzc0MTdlODY2NSIsImFjY2Vzc1J1bGVzIjpbeyJpZCI6InRyYWRpbmctYWNjb3VudC1tYW5hZ2VtZW50LWFwaSIsIm1ldGhvZHMiOlsidHJhZGluZy1hY2NvdW50LW1hbmFnZW1lbnQtYXBpOnJlc3Q6cHVibGljOio6KiJdLCJyb2xlcyI6WyJyZWFkZXIiLCJ3cml0ZXIiXSwicmVzb3VyY2VzIjpbIio6JFVTRVJfSUQkOioiXX0seyJpZCI6Im1ldGFhcGktcmVzdC1hcGkiLCJtZXRob2RzIjpbIm1ldGFhcGktYXBpOnJlc3Q6cHVibGljOio6KiJdLCJyb2xlcyI6WyJyZWFkZXIiLCJ3cml0ZXIiXSwicmVzb3VyY2VzIjpbIio6JFVTRVJfSUQkOioiXX0seyJpZCI6Im1ldGFhcGktcnBjLWFwaSIsIm1ldGhvZHMiOlsibWV0YWFwaS1hcGk6d3M6cHVibGljOio6KiJdLCJyb2xlcyI6WyJyZWFkZXIiLCJ3cml0ZXIiXSwicmVzb3VyY2VzIjpbIio6JFVTRVJfSUQkOioiXX0seyJpZCI6Im1ldGFhcGktcmVhbC10aW1lLXN0cmVhbWluZy1hcGkiLCJtZXRob2RzIjpbIm1ldGFhcGktYXBpOndzOnB1YmxpYzoqOioiXSwicm9sZXMiOlsicmVhZGVyIiwid3JpdGVyIl0sInJlc291cmNlcyI6WyIqOiRVU0VSX0lEJDoqIl19LHsiaWQiOiJtZXRhc3RhdHMtYXBpIiwibWV0aG9kcyI6WyJtZXRhc3RhdHMtYXBpOnJlc3Q6cHVibGljOio6KiJdLCJyb2xlcyI6WyJyZWFkZXIiLCJ3cml0ZXIiXSwicmVzb3VyY2VzIjpbIio6JFVTRVJfSUQkOioiXX0seyJpZCI6InJpc2stbWFuYWdlbWVudC1hcGkiLCJtZXRob2RzIjpbInJpc2stbWFuYWdlbWVudC1hcGk6cmVzdDpwdWJsaWM6KjoqIl0sInJvbGVzIjpbInJlYWRlciIsIndyaXRlciJdLCJyZXNvdXJjZXMiOlsiKjokVVNFUl9JRCQ6KiJdfSx7ImlkIjoiY29weWZhY3RvcnktYXBpIiwibWV0aG9kcyI6WyJjb3B5ZmFjdG9yeS1hcGk6cmVzdDpwdWJsaWM6KjoqIl0sInJvbGVzIjpbInJlYWRlciIsIndyaXRlciJdLCJyZXNvdXJjZXMiOlsiKjokVVNFUl9JRCQ6KiJdfSx7ImlkIjoibXQtbWFuYWdlci1hcGkiLCJtZXRob2RzIjpbIm10LW1hbmFnZXItYXBpOnJlc3Q6ZGVhbGluZzoqOioiLCJtdC1tYW5hZ2VyLWFwaTpyZXN0OnB1YmxpYzoqOioiXSwicm9sZXMiOlsicmVhZGVyIiwid3JpdGVyIl0sInJlc291cmNlcyI6WyIqOiRVU0VSX0lEJDoqIl19LHsiaWQiOiJiaWxsaW5nLWFwaSIsIm1ldGhvZHMiOlsiYmlsbGluZy1hcGk6cmVzdDpwdWJsaWM6KjoqIl0sInJvbGVzIjpbInJlYWRlciJdLCJyZXNvdXJjZXMiOlsiKjokVVNFUl9JRCQ6KiJdfV0sImlnbm9yZVJhdGVMaW1pdHMiOmZhbHNlLCJ0b2tlbklkIjoiMjAyMTAyMTMiLCJpbXBlcnNvbmF0ZWQiOmZhbHNlLCJyZWFsVXNlcklkIjoiZjliNWYyODJiMTJlMTFjNmY4M2MxYWM3NDE3ZTg2NjUiLCJpYXQiOjE3ODY2MTk1NTIsImV4cCI6MTc4NzIyNDM1Mn0.HqTT5ndiTmVQ4ja_zBt_YrsJRKTpql1UcEcqnjzf4nZa4D_SjfXq2DKK7yHIb3Een0VbWetgUwFp_sIh_hpM9J2bB7ULoRz2a6z-Vv6jUDuB0rIAT3FMUJ0J3Gn1n6jBVILzoxaUp754zSuyHXqisYlrs-REToBBgU9y0YiPcBGcWNAQIInpuZnKCOWfRKGovSkGQ37yZJMvo-YZfMbDNUS9rzdcJ14T2Mgd-3DsIXpdk3xGECs1S9fBy9k_CHW6ul1fn7LC5pwxbtyoi8xOkP5OQnLTdxenEMgvEVL6-1Z_j2ONqR5jaKIlAFQQnk2rYCd-SU023PAvtM-CmJahm5JXc3zf_Vq3T2Coh9p6HyfRUOVPsgArq5qj2VSdjlpJKIq5uJ5wP4cIm-dHJI5V-BkELIwVmbJGQ2quVvQGLjVl8NHMuShbBvjU2Dfx66aL88YjA6wg7Zm4pdGKvqWzvV7GJWdSSv1XX0NPyK37KMKO72_F_NRXzR4zxAhFBh64M9Ls6L6vFjkF13yBNqQ5fy4oC_n4JdYM7xkZDX2sZpGjTsApGAZvuPoGMNS6tkTpXOOjL1LuTWNSDCMzVQ_eOlspec1FJMwNOYm_W3VJ4yZfqKSJJkP0TZi3QxhUpdOZgJNXwma13kcUbvRf64BPJ-Ex6F3yU0gcqvKkDEkxzM4")
+META_API_TOKEN = os.getenv("META_API_TOKEN", "evJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9...")
 
-LOGIN, PASSWORD, SERVER = range(3)
-
-# ==========================================
-# 1. إعداد قاعدة البيانات (SQLite)
-# ==========================================
-def init_db():
-    conn = sqlite3.connect("trading_bot.db")
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            account_id TEXT,
-            login TEXT,
-            server TEXT,
-            status TEXT DEFAULT 'disconnected'
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def save_user_account(user_id, account_id, login, server):
-    conn = sqlite3.connect("trading_bot.db")
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT OR REPLACE INTO users (user_id, account_id, login, server, status)
-        VALUES (?, ?, ?, ?, 'connected')
-    """, (user_id, account_id, login, server))
-    conn.commit()
-    conn.close()
-
-def get_user_account(user_id):
-    conn = sqlite3.connect("trading_bot.db")
-    cursor = conn.cursor()
-    cursor.execute("SELECT account_id, login, server, status FROM users WHERE user_id = ?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    return row
+# الـ Account ID الثابت الخاص بك في MetaApi
+META_ACCOUNT_ID = "Cb7c1391-b3aa-4eb0-bb28-05bcad0902de"
 
 # ==========================================
-# 2. كلاس التعامل مع MetaApi (مع Lazy Import)
+# 1. كلاس التعامل مع MetaApi (RPC Connection)
 # ==========================================
 class MetaTradingEngine:
-    def __init__(self, token: str):
+    def __init__(self, token: str, account_id: str):
         self.token = token
+        self.account_id = account_id
 
-    async def add_and_deploy_account(self, name: str, login: str, password: str, server: str) -> str:
-        # استيراد محلي لتفادي مشكلة Event Loop في Python 3.13
+    async def check_connection(self) -> bool:
+        """ للتحقق من أن الحساب متصل وجاهز على MetaApi """
+        try:
+            from metaapi_cloud_sdk import MetaApi
+            api = MetaApi(token=self.token)
+            account = await api.metatrader_account_api.get_account(self.account_id)
+            return account.state == 'DEPLOYED' or account.connection_status == 'CONNECTED'
+        except Exception as e:
+            logger.error(f"Error checking account status: {e}")
+            return False
+
+    async def execute_market_order(self, symbol: str, action: str, volume: float, sl: float = None, tp: float = None):
+        """ تنفيذ صفقة شراء أو بيع مباشرة """
         from metaapi_cloud_sdk import MetaApi
         api = MetaApi(token=self.token)
-
-        account = await api.metatrader_account_api.create_account({
-            'name': name,
-            'type': 'cloud',
-            'login': login,
-            'password': password,
-            'server': server,
-            'platform': 'mt5',
-            'magic': 100000
-        })
-
-        # الانتظار حتى النشر وتوفير الاتصال
-        await account.deploy()
-        return account.id
-
-    async def execute_market_order(self, account_id: str, symbol: str, action: str, volume: float, sl: float = None, tp: float = None):
-        from metaapi_cloud_sdk import MetaApi
-        api = MetaApi(token=self.token)
-
-        account = await api.metatrader_account_api.get_account(account_id)
+        
+        # جلب الحساب والاتصال عبر RPC
+        account = await api.metatrader_account_api.get_account(self.account_id)
         connection = account.get_rpc_connection()
         await connection.connect()
         await connection.wait_synchronized()
 
-        action_type = 'ORDER_TYPE_BUY' if action.upper() == 'BUY' else 'ORDER_TYPE_SELL'
-
-        trade_request = {
-            'actionType': action_type,
-            'symbol': symbol,
-            'volume': volume,
-        }
-        if sl: trade_request['stopLoss'] = sl
-        if tp: trade_request['takeProfit'] = tp
-
-        result = await connection.create_market_buy_order(symbol, volume, sl, tp) if action.upper() == 'BUY' else await connection.create_market_sell_order(symbol, volume, sl, tp)
+        if action.upper() == 'BUY':
+            result = await connection.create_market_buy_order(symbol, volume, sl, tp)
+        else:
+            result = await connection.create_market_sell_order(symbol, volume, sl, tp)
+            
         return result
 
 # ==========================================
-# 3. معالجات تليجرام (Telegram Handlers)
+# 2. معالجات تليجرام (Telegram Handlers)
 # ==========================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    account = get_user_account(user_id)
-
-    keyboard = []
-    if account and account[3] == 'connected':
-        status_text = f"✅ حسابك متصل برقم: `{account[1]}` على سيرفر `{account[2]}`"
-        keyboard = [
-            [InlineKeyboardButton("📊 حالة الحساب", callback_data="status")],
-            [InlineKeyboardButton("📈 فتح صفقة شراء BUY", callback_data="buy"), InlineKeyboardButton("📉 فتح صفقة بيع SELL", callback_data="sell")],
-            [InlineKeyboardButton("🛑 قطع الاتصال", callback_data="disconnect")]
+    keyboard = [
+        [InlineKeyboardButton("📊 حالة الاتصال بالحساب", callback_data="status")],
+        [
+            InlineKeyboardButton("📈 شراء EURUSD (0.01)", callback_data="buy_eurusd"),
+            InlineKeyboardButton("📉 بيع EURUSD (0.01)", callback_data="sell_eurusd")
         ]
-    else:
-        status_text = "👋 أهلاً بك! لم تقم بربط حساب MetaTrader 5 بعد."
-        keyboard = [
-            [InlineKeyboardButton("🔗 ربط حساب MT5 جديد", callback_data="connect_mt5")]
-        ]
-
+    ]
     reply_markup = InlineKeyboardMarkup(keyboard)
-    await update.message.reply_text(status_text, parse_mode="Markdown", reply_markup=reply_markup)
+    
+    welcome_text = (
+        "👋 أهلاً بك في بوت التداول الآلي!\n\n"
+        f"🔗 الحساب المربوط حالياً: `{META_ACCOUNT_ID}`\n"
+        "اختر أحد الأوامر من القائمة أدناه لتنفيذ الصفقة مباشرة على MT5."
+    )
+    
+    if update.message:
+        await update.message.reply_text(welcome_text, parse_mode="Markdown", reply_markup=reply_markup)
+    else:
+        await update.callback_query.message.reply_text(welcome_text, parse_mode="Markdown", reply_markup=reply_markup)
 
 async def button_click(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+    
+    engine = MetaTradingEngine(META_API_TOKEN, META_ACCOUNT_ID)
 
-    if query.data == "connect_mt5":
-        await query.edit_message_text("يرجى إرسال **رقم الحساب (Login)** الخاص بك على MT5:")
-        return LOGIN
-    elif query.data == "status":
-        account = get_user_account(query.from_user.id)
-        await query.edit_message_text(f"معلومات الحساب الحالي:\nرقم الحساب: {account[1]}\nالسيرفر: {account[2]}\nالحالة: نشط ✅")
+    if query.data == "status":
+        await query.edit_message_text("⏳ جاري التحقق من حالة الاتصال بـ MetaApi...")
+        is_connected = await engine.check_connection()
+        
+        if is_connected:
+            msg = "✅ الحساب نشط ومتصل بنجاح بسيرفر MT5!"
+        else:
+            msg = "⚠️ الحساب غير متصل حالياً، تأكد من الضغط على Deploy من لوحة تحكم MetaApi."
+            
+        await query.message.reply_text(msg)
 
-async def get_login(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data['login'] = update.message.text.strip()
-    await update.message.reply_text("تم حفظ رقم الحساب. الآن يرجى إرسال **كلمة المرور (Password)**:")
-    return PASSWORD
+    elif query.data in ["buy_eurusd", "sell_eurusd"]:
+        action = "BUY" if query.data == "buy_eurusd" else "SELL"
+        symbol = "EURUSD"
+        volume = 0.01
 
-async def get_password(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data['password'] = update.message.text.strip()
-    await update.message.reply_text("تم حفظ كلمة المرور. الآن أرسل **اسم السيرفر (Server)** بالظبط (مثال: Exness-MT5Trial6):")
-    return SERVER
+        await query.message.reply_text(f"⏳ جاري تنفيذ صفقة {action} على {symbol} بحجم {volume}...")
 
-async def get_server(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data['server'] = update.message.text.strip()
-    user_id = update.effective_user.id
-
-    await update.message.reply_text("⏳ جاري الربط والنشر عبر MetaApi... قد يستغرق هذا بضع ثوانٍ.")
-
-    try:
-        engine = MetaTradingEngine(META_API_TOKEN)
-        account_id = await engine.add_and_deploy_account(
-            name=f"User_{user_id}",
-            login=context.user_data['login'],
-            password=context.user_data['password'],
-            server=context.user_data['server']
-        )
-
-        save_user_account(user_id, account_id, context.user_data['login'], context.user_data['server'])
-        await update.message.reply_text("🎉 تم ربط حسابك بنجاح وسحب البيانات! يمكنك الآن التداول مباشرة.")
-    except Exception as e:
-        logger.error(f"Error connecting account: {e}")
-        await update.message.reply_text(f"❌ حدث خطأ أثناء الاتصال بالسيرفر:\n`{str(e)}`\nتأكد من البيانات وأعد المحاولة عبر /start", parse_mode="Markdown")
-
-    return ConversationHandler.END
-
-async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("تم إلغاء عملية الربط.")
-    return ConversationHandler.END
+        try:
+            result = await engine.execute_market_order(symbol=symbol, action=action, volume=volume)
+            await query.message.reply_text(
+                f"🎉 **تم تنفيذ الصفقة بنجاح!**\n\n"
+                f"• النوع: `{action}`\n"
+                f"• الزوج: `{symbol}`\n"
+                f"• الحجم: `{volume}`\n"
+                f"• رقم الصفقة (Ticket): `{result.get('numericCode', 'N/A')}`",
+                parse_mode="Markdown"
+            )
+        except Exception as e:
+            logger.error(f"Error executing trade: {e}")
+            await query.message.reply_text(f"❌ حدث خطأ أثناء تنفيذ الصفقة:\n`{str(e)}`", parse_mode="Markdown")
 
 # ==========================================
-# 4. تشغيل التطبيق (Application Builder)
+# 3. تشغيل التطبيق (Application Builder)
 # ==========================================
 def main():
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
 
-    conv_handler = ConversationHandler(
-        entry_points=[CallbackQueryHandler(button_click, pattern="^connect_mt5$")],
-        states={
-            LOGIN: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_login)],
-            PASSWORD: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_password)],
-            SERVER: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_server)],
-        },
-        fallbacks=[CommandHandler("cancel", cancel)]
-    )
-
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(conv_handler)
     app.add_handler(CallbackQueryHandler(button_click))
 
-    print("🚀 تم تشغيل البوت متعدد المستخدمين (Multi-User Engine V3)...")
+    print("🚀 تم تشغيل البوت المباشر بنجاح مع MetaApi Account ID...")
     app.run_polling()
 
 if __name__ == "__main__":
     main()
-
