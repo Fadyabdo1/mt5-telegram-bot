@@ -1,0 +1,3 @@
+python-telegram-bot
+metaapi-cloud-sdk
+numpy
