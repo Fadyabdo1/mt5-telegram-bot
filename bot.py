@@ -138,7 +138,7 @@ class NewsFilter:
         self.last_check = datetime.min
         self.cached_events: List[dict] = []
 
-    def fetch_forexfactory((self)) -> List[dict]:
+    def fetch_forexfactory(self) -> List[dict]:
         try:
             url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
             res = requests.get(url, timeout=10)
